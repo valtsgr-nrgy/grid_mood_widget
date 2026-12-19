@@ -4,6 +4,10 @@ An iPhone Home and Lock Screen widget that tells you when to use or hold off on 
 
 Built for the Claude app's widget runtime (iOS 26.4+). The data comes from a separate feed repo: [nem_widget_feed](https://github.com/valtsgr-nrgy/nem_widget_feed), which turns NEMWEB pre-dispatch into a small JSON file on GitHub Pages every 30 minutes.
 
+![Grid Mood widget in small, medium, large, extra large and dark mode](docs/overview.png)
+
+<sub>Renders from the widget checker using sample forecast data for a summer evening in Melbourne.</sub>
+
 ## What each size shows
 
 | Size | Shows |
