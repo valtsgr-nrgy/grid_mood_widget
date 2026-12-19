@@ -1,0 +1,44 @@
+# Grid Mood
+
+An iPhone Home and Lock Screen widget that tells you when to use or hold off on electricity in Victoria's part of the NEM (VIC1). It reads AEMO pre-dispatch forecasts (price and renewable share) and shows them as a calm landscape that changes with the generation mix, plus a simple read on the next few hours.
+
+Built for the Claude app's widget runtime (iOS 26.4+). The data comes from a separate feed repo: [nem_widget_feed](https://github.com/valtsgr-nrgy/nem_widget_feed), which turns NEMWEB pre-dispatch into a small JSON file on GitHub Pages every 30 minutes.
+
+## What each size shows
+
+| Size | Shows |
+|---|---|
+| Small | The next 2 hours in half-hours, each with a coloured $ (price) and leaf (renewable mix) |
+| Medium | Appliance icons lit when it's a good time to run them, plus a 12-hour heat strip of price and mix |
+| Large | Price and renewables now, the appliance icons, then a 12-hour chart that toggles between price and grid mix |
+| Extra large | Price and renewables now, price and grid mix charts on one 12-hour axis, and a lane per appliance marking its best hours |
+| Lock Screen | A one-word verdict, price and renewable share |
+
+**Grading (used everywhere):**
+- Price: green below 0c, amber 0–20c, red above 20c per kWh (wholesale).
+- Mix: green above 60%, amber 40–60%, red below 40% renewable.
+- An hour's grade adds the two together. Spikes (50c and up) always say hold off; negative prices always say go.
+
+**Appliance run times:** washer and dishwasher need 2 hours, cooking 1 hour, and air con pre-cooling (hot days only) 2 hours. Each run is graded over its whole length.
+
+## Files
+
+- `widget/widget.js` – the widget code
+- `widget/widget.json` – name, data hosts and the design brief
+- `tools/usage_profile.py` – turns your meter export into your own hourly usage profile
+
+## Use your own usage profile
+
+`widget.js` ships with a **generic** household curve in `const USAGE = [...]`. To swap in your own:
+
+1. Download your interval data as a CSV. Your retailer's app (e.g. OVO) or your distributor's portal (Powercor/CitiPower myEnergy, Jemena, AusNet, United Energy) usually has a half-hourly export.
+2. Run `python3 tools/usage_profile.py your_export.csv`. If it can't guess the columns, add `--time-col` and `--kwh-col`.
+3. Paste the printed `const USAGE = [...]` line over the one in `widget/widget.js`.
+
+The CSV can contain your NMI and account number, so keep it out of the repo. `.gitignore` skips `*.csv`.
+
+## Data and caveats
+
+- The prices are NEM wholesale forecasts, not your retail tariff, so treat them as a signal rather than your bill.
+- The forecasts are AEMO pre-dispatch and can change between runs.
+- Temperature for the air con advice comes from [Open-Meteo](https://open-meteo.com).
