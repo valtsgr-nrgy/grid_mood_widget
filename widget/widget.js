@@ -47,19 +47,18 @@ const priceLvl = x => (x.price < 0 ? "good" : x.price >= SPIKE ? "bad" : !PCUT ?
 const mixLvl = x => (x.ren == null ? "mid" : x.ren > 0.6 ? "good" : x.ren >= 0.4 ? "mid" : "bad");
 const LIGHT = { good: P("#2E7D4F", "#6FD49A"), mid: P("#A15C00", "#F2C24F"), bad: P("#C2412F", "#F07A6E") };
 // The dishwasher has no stock icon, so it is drawn: a plate (rim and well) with a small sparkle for "clean".
-// It takes the same styles as an Icon: fill (solid plate, well ring in the card colour), duotone (tinted plate, ring)
-// and regular (outline). Anything else is a Phosphor Icon.
+// It takes two of an Icon's styles: fill (solid plate, well ring in the card colour) and regular (outline). Anything else is a Phosphor Icon.
 function glyph(name, o = {}) {
   if (name !== "plate") return Icon(name, o);
-  const z = o.font ?? 17, s = Math.round(z * 1.15), p = s * 0.76, c = o.color ?? INK, st = o.style ?? "regular", lw = Math.max(1.4, z * 0.068);
+  const z = o.font ?? 17, p = z * 0.74, c = o.color ?? INK, st = o.style ?? "regular", lw = Math.max(1.3, z * 0.065), k = z * 0.32, B = Math.round(z * 1.2);
   const plate = st === "fill"
     ? [Circle({ fill: c, width: p, height: p }), Circle({ stroke: BASE, lineWidth: lw, width: p * 0.56, height: p * 0.56 })]
-    : [st === "duotone" ? Circle({ fill: { color: c, opacity: 0.3 }, width: p, height: p }) : null,
-       Circle({ stroke: c, lineWidth: lw, width: p - lw, height: p - lw }), Circle({ stroke: c, lineWidth: lw, width: p * 0.52, height: p * 0.52 })];
-  return ZStack({ width: o.width ?? s, height: o.height ?? s, frameAlign: o.frameAlign, opacity: o.opacity, label: o.label, accentable: o.accentable },
-    ZStack({ width: s, height: s },
-      ZStack({ width: p, height: p, offset: { x: -s * 0.12, y: s * 0.1 } }, plate),
-      Icon("sparkle", { font: Math.max(11, Math.round(z * 0.52)), style: st === "regular" ? "bold" : "fill", color: c, offset: { x: s * 0.3, y: -s * 0.3 } })));
+    : [Circle({ stroke: c, lineWidth: lw, width: p - lw, height: p - lw }), Circle({ stroke: c, lineWidth: lw, width: p * 0.5, height: p * 0.5 })];
+  const spark = Path({ d: [["M", 0.5, 0], ["Q", 0.5, 0.5, 1, 0.5], ["Q", 0.5, 0.5, 0.5, 1], ["Q", 0.5, 0.5, 0, 0.5], ["Q", 0.5, 0.5, 0.5, 0], ["Z"]], fill: c, width: k, height: k });
+  return ZStack({ width: o.width ?? B, height: o.height ?? B, frameAlign: o.frameAlign, opacity: o.opacity, label: o.label, accentable: o.accentable },
+    ZStack({ width: z, height: z },
+      ZStack({ width: p, height: p, offset: { x: -z * 0.07, y: z * 0.07 } }, plate),
+      ZStack({ width: k, height: k, offset: { x: z * 0.34, y: -z * 0.34 } }, spark)));
 }
 function hours(state, now, step = 3600000, count = 24) {   // step 30 min gives half-hourly slots, graded the same way
   const all = state.slots || [], start = Math.floor(now / step) * step, out = [];
@@ -393,13 +392,13 @@ widget = {
     // What to run now: each appliance is lit (solid, green) when it's a good time, two-tone amber when it's okay with care,
     // and a faint outline when it should wait. The rules use the same hour grade as everything else.
     const g0 = now ? now.band : null;
-    const RUN = { run: { style: "fill", color: LIGHT.good, word: "run now" }, ease: { style: "duotone", color: LIGHT.mid, word: "okay, go easy" }, wait: { style: "regular", color: GRAY, word: "wait", opacity: 0.45 } };
+    const RUN = { run: { style: "fill", color: INK, word: "good time to run" }, wait: { style: "regular", color: GRAY, word: "wait", opacity: 0.4 } };
     const kit = [
       ["washing-machine", "Washing machine, next 2 hours", washBand === "go" ? "run" : "wait"],
       ["plate", "Dishwasher, next 2 hours", washBand === "go" ? "run" : "wait"],
-      ["snowflake", "Air con", !hot ? "wait" : g0 === "avoid" ? "ease" : "run"],
-      ["cooking-pot", "Stove or oven, next hour", cookBand === "go" ? "run" : cookBand === "okay" ? "ease" : "wait"]];
-    const kitIcon = ([icon, name, st]) => glyph(icon, { font: 22, style: RUN[st].style, color: RUN[st].color, ...(st === "ease" ? { fill: RUN[st].color } : {}),
+      ["snowflake", "Air con", hot && g0 !== "avoid" ? "run" : "wait"],
+      ["cooking-pot", "Stove or oven, next hour", cookBand === "go" ? "run" : "wait"]];
+    const kitIcon = ([icon, name, st]) => glyph(icon, { font: 22, style: RUN[st].style, color: RUN[st].color,
       opacity: RUN[st].opacity ?? 1, accentable: st !== "wait", width: 28, height: 28, label: name + ": " + RUN[st].word });
     const kitGrid = Grid({ hSpacing: 8, vSpacing: 8 }, GridRow(kitIcon(kit[0]), kitIcon(kit[1])), GridRow(kitIcon(kit[2]), kitIcon(kit[3])));
     if (f === "medium") return root(HStack({ align: "top", spacing: 14, padding: { top: bandH + 8, leading: 20, trailing: 20, bottom: 14 }, ...FULL },
@@ -435,13 +434,13 @@ widget = {
     const marks = h0 => Path({ d: [3, 6, 9].filter(k => k < n12).flatMap(k => [["M", k / n12, 0], ["L", k / n12, 1]]), width: cw, height: h0, stroke: MUTED, lineWidth: 1, dash: [2, 3], opacity: 0.6 });
     // Each lane: the capsule sits under its best hours, on the same axis as the charts; the label is pinned to the right
     // edge (left edge when the capsule itself runs late). A best window that still grades poor says so: "at best".
-    const lane = L => { const w = L.w, poor = w && bandOf(w.s) === "bad";
+    const lane = L => { const w = L.w, poor = w && bandOf(w.s) !== "good";
       const txt = w ? (L.word ?? "") + (w.i === 0 ? (L.word ? "now" : "Now") : hr(w.at)) + (poor ? " at best" : "") : L.none;
       const late = w && cw * (w.i + w.d) / n12 > cw - txt.length * 7.2 - 10;
       return HStack({ spacing: 0, height: 34, label: L.name + ": " + (w ? "best " + txt : L.none) },
         glyph(L.icon, { font: 17, color: GRAY, width: GUT, frameAlign: "leading" }),
         ZStack({ align: "leading", width: cw, height: 34 },
-          w ? Path({ d: [["M", (w.i + 0.22) / n12, 0.5], ["L", (w.i + w.d - 0.22) / n12, 0.5]], width: cw, height: 34, stroke: LIGHT[bandOf(w.s)], lineWidth: 14, lineCap: "round", accentable: true }) : null,
+          w ? Path({ d: [["M", (w.i + 0.22) / n12, 0.5], ["L", (w.i + w.d - 0.22) / n12, 0.5]], width: cw, height: 34, stroke: poor ? { color: GRAY, opacity: 0.35 } : INK, lineWidth: 14, lineCap: "round", accentable: !poor }) : null,
           t(txt, 13, "regular", { color: w ? INK : MUTED, width: cw, lineLimit: 1, frameAlign: !w || late ? "leading" : "trailing" }))); };
     const axis = HStack({ spacing: 0 }, Spacer({ minLength: GUT, maxWidth: GUT }), HStack({ spacing: 0, width: cw }, [0, 3, 6, 9].filter(k => k < n12).map(k =>
       t(k === 0 ? "Now" : hr(oh[k].at), 13, "regular", { color: MUTED, monospacedDigit: true, width: cw * Math.min(3, n12 - k) / n12, frameAlign: "leading", padding: { leading: k ? 3 : 0 } })), Spacer({ minLength: 0 })));

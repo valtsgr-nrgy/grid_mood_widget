@@ -13,7 +13,7 @@ Built for the Claude app's widget runtime (iOS 26.4+). The data comes from a sep
 | Size | Shows |
 |---|---|
 | Small | The next 2 hours in half-hours, each with a coloured $ (price) and leaf (renewable mix) |
-| Medium | Appliance icons lit when it's a good time to run them, plus a 12-hour heat strip of price and mix |
+| Medium | Appliance icons (solid when it's a good time to run them, greyed out otherwise), plus a 12-hour heat strip of price and mix |
 | Large | Price and renewables now with the appliance icons, then price bars and a grid-mix strip on one 12-hour axis |
 | Extra large | The same forecast, larger, plus a lane per appliance marking its best hours in the next 12 |
 | Lock Screen | A one-word verdict, price and renewable share |
@@ -22,6 +22,8 @@ Built for the Claude app's widget runtime (iOS 26.4+). The data comes from a sep
 - Price is graded against the next 12 hours: the cheapest third of that range is green, the middle amber, the dearest third red. Below 0c is always green and 50c+ is always red. Nothing above 20c is green, nothing at 5c or less is red, and if the 12 hours span less than 4c every hour is amber.
 - Mix: green above 60%, amber 40–60%, red below 40% renewable.
 - An hour's grade adds the two together. Spikes (50c and up) always say hold off; negative prices always say go.
+
+**Appliance advice is binary:** an icon or lane is solid when its whole run falls in a good window, and grey otherwise. Traffic-light colours are kept for price and mix only.
 
 **Appliance run times:** washer and dishwasher need 2 hours, cooking 1 hour, and air con pre-cooling (hot days only) 2 hours. Each run is graded over its whole length.
 
