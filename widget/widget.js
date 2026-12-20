@@ -46,6 +46,21 @@ const priceLvl = x => (x.price < 0 ? "good" : x.price >= SPIKE ? "bad" : !PCUT ?
   : x.price <= PCUT.lo && x.price <= 20 ? "good" : x.price > PCUT.hi && x.price > 5 ? "bad" : "mid");
 const mixLvl = x => (x.ren == null ? "mid" : x.ren > 0.6 ? "good" : x.ren >= 0.4 ? "mid" : "bad");
 const LIGHT = { good: P("#2E7D4F", "#6FD49A"), mid: P("#A15C00", "#F2C24F"), bad: P("#C2412F", "#F07A6E") };
+// The dishwasher has no stock icon, so it is drawn: a plate (rim and well) with a small sparkle for "clean".
+// It takes the same styles as an Icon: fill (solid plate, well ring in the card colour), duotone (tinted plate, ring)
+// and regular (outline). Anything else is a Phosphor Icon.
+function glyph(name, o = {}) {
+  if (name !== "plate") return Icon(name, o);
+  const z = o.font ?? 17, s = Math.round(z * 1.15), p = s * 0.76, c = o.color ?? INK, st = o.style ?? "regular", lw = Math.max(1.4, z * 0.068);
+  const plate = st === "fill"
+    ? [Circle({ fill: c, width: p, height: p }), Circle({ stroke: BASE, lineWidth: lw, width: p * 0.56, height: p * 0.56 })]
+    : [st === "duotone" ? Circle({ fill: { color: c, opacity: 0.3 }, width: p, height: p }) : null,
+       Circle({ stroke: c, lineWidth: lw, width: p - lw, height: p - lw }), Circle({ stroke: c, lineWidth: lw, width: p * 0.52, height: p * 0.52 })];
+  return ZStack({ width: o.width ?? s, height: o.height ?? s, frameAlign: o.frameAlign, opacity: o.opacity, label: o.label, accentable: o.accentable },
+    ZStack({ width: s, height: s },
+      ZStack({ width: p, height: p, offset: { x: -s * 0.12, y: s * 0.1 } }, plate),
+      Icon("sparkle", { font: Math.max(11, Math.round(z * 0.52)), style: st === "regular" ? "bold" : "fill", color: c, offset: { x: s * 0.3, y: -s * 0.3 } })));
+}
 function hours(state, now, step = 3600000, count = 24) {   // step 30 min gives half-hourly slots, graded the same way
   const all = state.slots || [], start = Math.floor(now / step) * step, out = [];
   const h0 = Math.floor(now / 3600000) * 3600000, ps = all.filter(s => s.t > h0 && s.t <= h0 + 43200000 && typeof s.p === "number").map(s => s.p / 10).filter(p => p >= 0 && p < SPIKE);
@@ -326,11 +341,11 @@ widget = {
     const at8 = hs.find(x => localHour(x.at) === 20) ?? hs.find(x => localHour(x.at) === 19);
     const loads = [
       { icon: "washing-machine", title: "Washing machine", line: bestSpan ? "Best " + bestSpan : "Run when it's green", value: best ? cents(best.price) : "–" },
-      { icon: "drop", title: "Dishwasher", line: cheapest ? "Delay-start to " + hr(cheapest.at) : "Morning or late night", value: cheapest ? priceOf(cheapest) : "–" },
+      { icon: "plate", title: "Dishwasher", line: cheapest ? "Delay-start to " + hr(cheapest.at) : "Morning or late night", value: cheapest ? priceOf(cheapest) : "–" },
       { icon: hot ? "thermometer-hot" : "snowflake", title: "Air con" + (tMax != null ? ", " + deg(tMax) + " today" : ""), line: hot ? (worst ? "Pre-cool before " + hr(worst.at) + ", then coast" : "Pre-cool, then coast") : tMax != null ? "Mild day: little needed" : "On hot days, pre-cool early", value: hot && now ? priceOf(now) : "–" },
       { icon: "cooking-pot", title: "Stove and oven, 7–9pm", line: "Peak hours: induction over oven", value: at8 ? priceOf(at8) : "–" },
     ];
-    const rows = () => List({ id: "loads", spacing: 0 }, loads.filter(Boolean).map(it => HStack({ spacing: 12, height: 48, maxWidth: "infinity" }, Icon(it.icon, { font: 17, color: INK, label: it.title }),
+    const rows = () => List({ id: "loads", spacing: 0 }, loads.filter(Boolean).map(it => HStack({ spacing: 12, height: 48, maxWidth: "infinity" }, glyph(it.icon, { font: 17, color: INK, label: it.title }),
       VStack({ align: "leading", spacing: 4, ...LEFT }, t(it.title, 13, "semibold"), t(it.line, 13, "regular", { color: GRAY })), t(it.value, 13, "semibold", { monospacedDigit: true, fixedSize: true }))));
 
     const bandH = { small: 64, medium: 62, large: 86, extraLarge: 102, extraWide: 120 }[f] ?? 120;
@@ -381,10 +396,10 @@ widget = {
     const RUN = { run: { style: "fill", color: LIGHT.good, word: "run now" }, ease: { style: "duotone", color: LIGHT.mid, word: "okay, go easy" }, wait: { style: "regular", color: GRAY, word: "wait", opacity: 0.45 } };
     const kit = [
       ["washing-machine", "Washing machine, next 2 hours", washBand === "go" ? "run" : "wait"],
-      ["drop", "Dishwasher, next 2 hours", washBand === "go" ? "run" : "wait"],
+      ["plate", "Dishwasher, next 2 hours", washBand === "go" ? "run" : "wait"],
       ["snowflake", "Air con", !hot ? "wait" : g0 === "avoid" ? "ease" : "run"],
       ["cooking-pot", "Stove or oven, next hour", cookBand === "go" ? "run" : cookBand === "okay" ? "ease" : "wait"]];
-    const kitIcon = ([icon, name, st]) => Icon(icon, { font: 22, style: RUN[st].style, color: RUN[st].color, ...(st === "ease" ? { fill: RUN[st].color } : {}),
+    const kitIcon = ([icon, name, st]) => glyph(icon, { font: 22, style: RUN[st].style, color: RUN[st].color, ...(st === "ease" ? { fill: RUN[st].color } : {}),
       opacity: RUN[st].opacity ?? 1, accentable: st !== "wait", width: 28, height: 28, label: name + ": " + RUN[st].word });
     const kitGrid = Grid({ hSpacing: 8, vSpacing: 8 }, GridRow(kitIcon(kit[0]), kitIcon(kit[1])), GridRow(kitIcon(kit[2]), kitIcon(kit[3])));
     if (f === "medium") return root(HStack({ align: "top", spacing: 14, padding: { top: bandH + 8, leading: 20, trailing: 20, bottom: 14 }, ...FULL },
@@ -413,7 +428,7 @@ widget = {
     const meal = meals[0];
     const lanes = [
       { icon: "washing-machine", name: "Washer", w: win(2, any), none: "No 2-hour run ahead" },
-      { icon: "drop", name: "Dishwasher", w: win(2, k => k < 17 || k >= 21), none: "No 2-hour run ahead" },
+      { icon: "plate", name: "Dishwasher", w: win(2, k => k < 17 || k >= 21), none: "No 2-hour run ahead" },
       { icon: "cooking-pot", name: meal ? meal.name : "Cooking", w: meal ? meal.w : null, word: meal ? meal.name + " " : undefined, none: "No meal time ahead" },
       { icon: "snowflake", name: "Air con", w: hot ? win(2, k => k >= 10 && k < 19) : null, word: hot ? "Pre-cool " : undefined, none: hot ? "No daytime hours ahead" : "Mild day, not needed" }];
     const bandOf = sc => (sc * 4 <= 1 ? "good" : sc * 4 <= 2 ? "mid" : "bad");
@@ -424,7 +439,7 @@ widget = {
       const txt = w ? (L.word ?? "") + (w.i === 0 ? (L.word ? "now" : "Now") : hr(w.at)) + (poor ? " at best" : "") : L.none;
       const late = w && cw * (w.i + w.d) / n12 > cw - txt.length * 7.2 - 10;
       return HStack({ spacing: 0, height: 34, label: L.name + ": " + (w ? "best " + txt : L.none) },
-        Icon(L.icon, { font: 17, color: GRAY, width: GUT, frameAlign: "leading" }),
+        glyph(L.icon, { font: 17, color: GRAY, width: GUT, frameAlign: "leading" }),
         ZStack({ align: "leading", width: cw, height: 34 },
           w ? Path({ d: [["M", (w.i + 0.22) / n12, 0.5], ["L", (w.i + w.d - 0.22) / n12, 0.5]], width: cw, height: 34, stroke: LIGHT[bandOf(w.s)], lineWidth: 14, lineCap: "round", accentable: true }) : null,
           t(txt, 13, "regular", { color: w ? INK : MUTED, width: cw, lineLimit: 1, frameAlign: !w || late ? "leading" : "trailing" }))); };
