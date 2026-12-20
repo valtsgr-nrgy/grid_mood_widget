@@ -12,8 +12,8 @@ Built for the Claude app's widget runtime (iOS 26.4+). The data comes from a sep
 
 | Size | Shows |
 |---|---|
-| Small | The next 2 hours in half-hours, each with a coloured $ (price) and leaf (renewable mix) |
-| Medium | Appliance icons (solid when it's a good time to run them, greyed out otherwise), plus a 12-hour heat strip of price and mix |
+| Small | One decision: "Good now" or "Hold off", a live countdown to when that changes, and a 12-hour strip with the good hours solid |
+| Medium | The same verdict with the clock time it changes, then each appliance with the start of its best window in the next 12 hours |
 | Large | Price and renewables now with the appliance icons, then price bars and a grid-mix strip on one 12-hour axis |
 | Extra large | The same forecast, larger, plus a lane per appliance marking its best hours in the next 12 |
 | Lock Screen | A one-word verdict, price and renewable share |

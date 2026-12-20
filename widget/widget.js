@@ -374,8 +374,39 @@ widget = {
       t(hr12(x.at), 13, "regular", { color: GRAY, opacity: 0.85, monospacedDigit: true, width: 58, frameAlign: "leading" }),
       mark("currency-dollar", priceLvl(x), cents(x.price) + ", price"),
       mark("leaf", mixLvl(x), (pctOf(x) ?? "–") + "% renewable, mix"))));
-    if (f === "small") return root(VStack({ align: "leading", spacing: 0, padding: { top: bandH + 6, leading: 16, trailing: 16, bottom: 14 }, ...FULL },
-      halves.length ? table({ maxWidth: "infinity" }) : t("Waiting for the AEMO forecast.", 15, "semibold", { lineLimit: 2 })));
+    // Best windows in the next 12 hours (shared by medium and the extra-large lanes): washer and dishwasher 2 h,
+    // the next meal 1 h, AC pre-cool 2 h on hot days.
+    const GUT = 24, cw = W - 40 - GUT, n12 = oh.length;
+    const win = (d, ok) => { let b = null;
+      for (let i = 0; i + d <= n12; i++) { const seg = oh.slice(i, i + d); if (!seg.every(x => ok(localHour(x.at)))) continue;
+        const sc = seg.some(x => x.spike) ? 9 : seg.reduce((a, x) => a + x.score, 0) / d, p = seg.reduce((a, x) => a + x.price, 0) / d;
+        if (!b || sc < b.s || (sc === b.s && p < b.p)) b = { i, d, s: sc, p, at: seg[0].at }; }
+      return b; };
+    const any = () => true;
+    const meals = [{ name: "Dinner", from: 17, to: 21 }, { name: "Breakfast", from: 6, to: 9 }].map(m => ({ ...m, w: win(1, k => k >= m.from && k < m.to) })).filter(m => m.w)
+      .sort((a, b) => oh.findIndex(x => { const k = localHour(x.at); return k >= a.from && k < a.to; }) - oh.findIndex(x => { const k = localHour(x.at); return k >= b.from && k < b.to; }));
+    const meal = meals[0];
+    const lanes = [
+      { icon: "washing-machine", name: "Washer", w: win(2, any), none: "No 2-hour run ahead" },
+      { icon: "plate", name: "Dishwasher", w: win(2, k => k < 17 || k >= 21), none: "No 2-hour run ahead" },
+      { icon: "cooking-pot", name: meal ? meal.name : "Cooking", w: meal ? meal.w : null, word: meal ? meal.name + " " : undefined, none: "No meal time ahead" },
+      { icon: "snowflake", name: "Air con", w: hot ? win(2, k => k >= 10 && k < 19) : null, word: hot ? "Pre-cool " : undefined, none: hot ? "No daytime hours ahead" : "Mild day, not needed" }];
+    const bandOf = sc => (sc * 4 <= 1 ? "good" : sc * 4 <= 2 ? "mid" : "bad");
+    // Small and medium answer one question: is now a good time, and till when (or when does it turn good)?
+    // Binary: an hour is good when its grade is go. The strip is the next 12 hours with the good hours solid.
+    const goodAt = x => x.band === "go", nowGood = now ? goodAt(now) : false;
+    const flip = oh.findIndex((x, i) => i > 0 && goodAt(x) !== nowGood), flipAt = flip > 0 ? oh[flip].at : null;
+    const verdict = !now ? "Waiting" : nowGood ? "Good now" : "Hold off";
+    const turn12 = !now ? "for prices" : flipAt ? (nowGood ? "till " : "good from ") + hr(flipAt) : nowGood ? "for 12 hours" : "no good hour soon";
+    const goStrip = (w, h) => ZStack({ align: "topLeading", width: w, height: h, label: "Next 12 hours. Good hours: " + (oh.filter(goodAt).map(x => hr(x.at)).join(", ") || "none") },
+      oh.map((x, i) => Path({ d: [["M", (i + 0.1) / n12, 0.5], ["L", (i + 0.9) / n12, 0.5]], width: w, height: h, stroke: goodAt(x) ? INK : { color: INK, opacity: 0.14 }, lineWidth: h, lineCap: "butt", accentable: goodAt(x) })));
+    if (f === "small") return root(VStack({ align: "leading", spacing: 0, padding: { top: bandH + 8, leading: 20, trailing: 20, bottom: 14 }, ...FULL },
+      t(verdict, 20, "semibold", { height: 24, lineLimit: 1, contentTransition: "numericText" }),
+      flipAt ? HStack({ spacing: 0, height: 20 }, t(nowGood ? "for " : "good in ", 15, "regular", { color: GRAY }), Text({ date: flipAt, style: "relative", font: 15, color: GRAY, lineLimit: 1 }))
+        : t(turn12, 15, "regular", { color: GRAY, height: 20, lineLimit: 1 }),
+      Spacer({ minLength: 6 }),
+      n12 ? goStrip(W - 40, 10) : null,
+      n12 ? HStack({ spacing: 0, height: 16, padding: { top: 3 } }, t("Now", 13, "regular", { color: MUTED }), Spacer({ minLength: 0 }), t("+" + n12 + "h", 13, "regular", { color: MUTED })) : null));
     // Medium: a 12-hour heat strip on the left (a $ row and a leaf row of hourly blocks, same thresholds, clock times every
     // 3 hours), the 2-hour half-hourly timetable on the right. The strip says where green comes later; the table says now.
     const h12 = hs.slice(0, 12), WORDS = { good: "good", mid: "fair", bad: "poor" };
@@ -401,8 +432,19 @@ widget = {
     const kitIcon = ([icon, name, st]) => glyph(icon, { font: 22, style: RUN[st].style, color: RUN[st].color,
       opacity: RUN[st].opacity ?? 1, accentable: st !== "wait", width: 28, height: 28, label: name + ": " + RUN[st].word });
     const kitGrid = Grid({ hSpacing: 8, vSpacing: 8 }, GridRow(kitIcon(kit[0]), kitIcon(kit[1])), GridRow(kitIcon(kit[2]), kitIcon(kit[3])));
-    if (f === "medium") return root(HStack({ align: "top", spacing: 14, padding: { top: bandH + 8, leading: 20, trailing: 20, bottom: 14 }, ...FULL },
-      now ? kitGrid : null, h12.length ? strip : t("Waiting for the AEMO forecast.", 15, "medium", { lineLimit: 2, ...LEFT })));
+    // Medium: the verdict and the 12-hour strip on top, then each appliance with the start of its best window.
+    // An icon is solid when that window starts now and is good; a time in grey is only the least bad option.
+    const MED = [["Washer", lanes[0]], ["Dishes", lanes[1]], [meal ? meal.name : "Cooking", lanes[2], "–"], ["Air con", lanes[3], hot ? "–" : "mild"]];
+    const cell = ([lab, L, none]) => { const w = L.w, ok = w && bandOf(w.s) === "good", runNow = ok && w.i === 0, when = !w ? (none ?? "–") : w.i === 0 ? "now" : hr(w.at);
+      return HStack({ spacing: 6, height: 22, maxWidth: "infinity", label: L.name + ": " + (w ? (ok ? "good from " : "least bad at ") + when : L.none) },
+        glyph(L.icon, { font: 17, style: runNow ? "fill" : "regular", color: runNow ? INK : GRAY, width: 20, height: 20, accentable: runNow }),
+        t(lab, 13, "regular", { color: GRAY, lineLimit: 1 }), Spacer({ minLength: 4 }),
+        t(when, 13, "semibold", { color: ok ? INK : GRAY, lineLimit: 1, fixedSize: true })); };
+    if (f === "medium") return root(VStack({ align: "leading", spacing: 0, padding: { top: bandH + 4, leading: 20, trailing: 20, bottom: 12 }, ...FULL },
+      now ? HStack({ spacing: 12, height: 26, maxWidth: "infinity" }, t(verdict + " " + turn12, 15, "semibold", { lineLimit: 1, minScale: 0.85, maxWidth: "infinity", frameAlign: "leading" }), n12 ? goStrip(112, 10) : null)
+        : t("Waiting for the AEMO forecast.", 15, "medium", { height: 26, ...LEFT }),
+      Spacer({ minLength: 6 }),
+      now ? VStack({ spacing: 6 }, HStack({ spacing: 20 }, cell(MED[0]), cell(MED[1])), HStack({ spacing: 20 }, cell(MED[2]), cell(MED[3]))) : null));
     // Oura-style metrics: a large light-weight number over a small grey label.
     const metric = (value, label) => HStack({ align: "baseline", spacing: 5 }, t(value, 20, "light", { monospacedDigit: true, contentTransition: "numericText" }), t(label, 13, "regular", { color: GRAY }));
     const facts = now ? HStack({ spacing: 20, height: 26 }, metric(cents(now.price), "price now"), metric((pct ?? "–") + "%", "renewable")) : t(nowFacts, 13, "regular", { color: GRAY, height: 26 });
@@ -415,22 +457,6 @@ widget = {
       t(value, 20, "light", { monospacedDigit: true, contentTransition: "numericText", lineLimit: 1, fixedSize: true }));
     // Extra large: the two numbers now, then price and grid mix as 2 bar charts on one 12-hour axis, then a lane per
     // appliance with a capsule over its best run in those 12 hours (washer and dishwasher 2 h, the next meal 1 h, AC pre-cool 2 h).
-    const GUT = 24, cw = W - 40 - GUT, n12 = oh.length;
-    const win = (d, ok) => { let b = null;
-      for (let i = 0; i + d <= n12; i++) { const seg = oh.slice(i, i + d); if (!seg.every(x => ok(localHour(x.at)))) continue;
-        const sc = seg.some(x => x.spike) ? 9 : seg.reduce((a, x) => a + x.score, 0) / d, p = seg.reduce((a, x) => a + x.price, 0) / d;
-        if (!b || sc < b.s || (sc === b.s && p < b.p)) b = { i, d, s: sc, p, at: seg[0].at }; }
-      return b; };
-    const any = () => true;
-    const meals = [{ name: "Dinner", from: 17, to: 21 }, { name: "Breakfast", from: 6, to: 9 }].map(m => ({ ...m, w: win(1, k => k >= m.from && k < m.to) })).filter(m => m.w)
-      .sort((a, b) => oh.findIndex(x => { const k = localHour(x.at); return k >= a.from && k < a.to; }) - oh.findIndex(x => { const k = localHour(x.at); return k >= b.from && k < b.to; }));
-    const meal = meals[0];
-    const lanes = [
-      { icon: "washing-machine", name: "Washer", w: win(2, any), none: "No 2-hour run ahead" },
-      { icon: "plate", name: "Dishwasher", w: win(2, k => k < 17 || k >= 21), none: "No 2-hour run ahead" },
-      { icon: "cooking-pot", name: meal ? meal.name : "Cooking", w: meal ? meal.w : null, word: meal ? meal.name + " " : undefined, none: "No meal time ahead" },
-      { icon: "snowflake", name: "Air con", w: hot ? win(2, k => k >= 10 && k < 19) : null, word: hot ? "Pre-cool " : undefined, none: hot ? "No daytime hours ahead" : "Mild day, not needed" }];
-    const bandOf = sc => (sc * 4 <= 1 ? "good" : sc * 4 <= 2 ? "mid" : "bad");
     const marks = h0 => Path({ d: [3, 6, 9].filter(k => k < n12).flatMap(k => [["M", k / n12, 0], ["L", k / n12, 1]]), width: cw, height: h0, stroke: MUTED, lineWidth: 1, dash: [2, 3], opacity: 0.6 });
     // Each lane: the capsule sits under its best hours, on the same axis as the charts; the label is pinned to the right
     // edge (left edge when the capsule itself runs late). A best window that still grades poor says so: "at best".
