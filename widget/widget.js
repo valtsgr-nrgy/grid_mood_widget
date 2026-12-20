@@ -8,7 +8,6 @@ const HOT = 30;   // °C: a day hot enough that I run the AC
 // My main loads (what I told Claude): AC on hot days, washing machine mid-day or overnight, induction and oven 7–9pm,
 // dishwasher in the evening or first thing in the morning.
 const NEM = 10 * 3600000;   // NEM time is AEST, UTC+10, all year
-// My usual day (kWh per hour, NEM time), from my OVO meter data, Nov to mid Dec 2026: about 10.8 kWh a day.
 // Typical household use by hour of day (0 = midnight), as a share of the busiest hour. This is a GENERIC curve:
 // replace it with your own, made from your meter's half-hourly data with tools/usage_profile.py.
 const USAGE = [0.3, 0.22, 0.18, 0.16, 0.16, 0.2, 0.35, 0.55, 0.6, 0.45, 0.38, 0.35, 0.34, 0.33, 0.34, 0.4, 0.55, 0.75, 0.95, 1.0, 0.85, 0.7, 0.55, 0.4];
@@ -38,20 +37,26 @@ const C = { sun: "#F4CD6E", glow: "#F4CD6E40", sunLow: "#EE9F6A", glowLow: "#EE9
 const nemHour = ms => new Date(ms + NEM).getUTCHours();
 
 // Hourly slots of the next 24 h: price (c/kWh), carbon (kg/kWh est.), renewable share, score 0 (best) to 1 (worst), band.
-// Fixed thresholds. Price: good below 0c, fair 0-20c, poor above 20c. Mix: good above 60% renewable, fair 40-60%, poor below 40%.
+// Price is graded against the next 12 hours: the cheapest third of that range is good, the dearest third poor.
+// Absolute rules on top: below 0c always good, 50c+ (a spike) always poor, never good above 20c, never poor at 5c or less,
+// and if the 12 hours span under 4c, every hour is fair. Mix stays fixed: good above 60% renewable, fair 40-60%, poor below 40%.
 const LVL = { good: 0, mid: 1, bad: 2 };
-const priceLvl = x => (x.price < 0 ? "good" : x.price <= 20 ? "mid" : "bad");
+let PCUT = null;   // set by hours() from the 12 hours that follow its start
+const priceLvl = x => (x.price < 0 ? "good" : x.price >= SPIKE ? "bad" : !PCUT ? (x.price <= 20 ? "mid" : "bad")
+  : x.price <= PCUT.lo && x.price <= 20 ? "good" : x.price > PCUT.hi && x.price > 5 ? "bad" : "mid");
 const mixLvl = x => (x.ren == null ? "mid" : x.ren > 0.6 ? "good" : x.ren >= 0.4 ? "mid" : "bad");
 const LIGHT = { good: P("#2E7D4F", "#6FD49A"), mid: P("#A15C00", "#F2C24F"), bad: P("#C2412F", "#F07A6E") };
 function hours(state, now, step = 3600000, count = 24) {   // step 30 min gives half-hourly slots, graded the same way
   const all = state.slots || [], start = Math.floor(now / step) * step, out = [];
+  const h0 = Math.floor(now / 3600000) * 3600000, ps = all.filter(s => s.t > h0 && s.t <= h0 + 43200000 && typeof s.p === "number").map(s => s.p / 10).filter(p => p >= 0 && p < SPIKE);
+  if (ps.length) { const lo = Math.min(...ps), sp = Math.max(...ps) - lo; PCUT = sp < 4 ? { lo: -Infinity, hi: Infinity } : { lo: lo + sp / 3, hi: lo + 2 * sp / 3 }; } else PCUT = null;
   for (let i = 0; i < count; i++) {
     const a = start + i * step, inHour = all.filter(s => s.t > a && s.t <= a + step);
     if (!inHour.length) continue;
     const avg = k => { const v = inHour.map(s => s[k]).filter(x => typeof x === "number"); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : null; };
     out.push({ at: a, price: avg("p") / 10, carbon: avg("c"), ren: avg("r"), sunShare: avg("sf"), use: USAGE[nemHour(a)] });
   }
-  // One fixed grading everywhere (icons, tint, sentence, chart, Lock Screen): price and mix each good / fair / poor,
+  // One grading everywhere (icons, tint, sentence, chart, Lock Screen): price and mix each good / fair / poor,
   // the hour's grade is their sum: 0-1 go, 2 okay, 3-4 avoid. A spike is always avoid, a negative price always go.
   for (const h of out) {
     h.spike = h.price >= SPIKE; h.neg = h.price < 0;
@@ -230,7 +235,7 @@ widget = {
     async refresh(ctx) { await widget.load(ctx); },
     setView(ctx, args) { ctx.state.view = args?.view === "mix" ? "mix" : "price"; },
   },
-  leftOut: { small: ["refresh", "setView"], medium: ["setView"], extraLarge: ["setView"] },
+  leftOut: { small: ["refresh", "setView"], medium: ["setView"], large: ["setView"], extraLarge: ["setView"] },
   timeline(ctx) { const next = Math.ceil((ctx.now + 1000) / 1800000) * 1800000; return Array.from({ length: 8 }, (_, i) => ({ at: next + i * 1800000, state: {} })); },   // the sun moves every half hour
   relevantNow(ctx) {   // a spike or negative price within the hour: bring it to the top of a Smart Stack
     const hs = ctx.state.slots ? hours(ctx.state, ctx.now).slice(0, 2) : [];
@@ -283,9 +288,9 @@ widget = {
     const smallAlert = !flag ? null : flagNow ? (flag.spike ? "Spike " + cents(flag.price) + ": switch off." : "Paid to use: run loads.")
       : flag.spike ? "Spike at " + hr(flag.at) + ": hold off." : "Below 0 at " + hr(flag.at) + ": run loads.";
     const nowFacts = now ? cents(now.price) + "/kWh now · " + (pct ?? "–") + "% renewable" : "Waiting for prices";
-    // Refresh lives in the widget's top-right corner, over the sky, on a small glass disc so it reads on any sky.
-    const again = Button({ action: "refresh" }, ZStack({ width: 32, height: 32 }, Circle({ fill: { color: BASE, opacity: 0.72 }, width: 30, height: 30 }),
-      Icon("arrow-clockwise", { label: "Refresh", font: 15, weight: "semibold", color: INK, opacity: 0.8 })));
+    // Refresh lives in the widget's top-right corner, over the sky, as a plain ghost icon.
+    const again = Button({ action: "refresh" }, ZStack({ width: 32, height: 32 }, Circle({ fill: "clear", width: 32, height: 32 }),
+      Icon("arrow-clockwise", { label: "Refresh", font: 17, weight: "bold", color: INK, opacity: 0.7 })));
     const stale = ctx.state.at && ctx.now - ctx.state.at > 3600000 ? Text({ date: ctx.state.at, style: "relative", font: 13, color: MUTED, lineLimit: 1 }) : null;
 
     // The outlook: 24 bars of price or renewable share, with a toggle.
@@ -321,7 +326,7 @@ widget = {
     const at8 = hs.find(x => localHour(x.at) === 20) ?? hs.find(x => localHour(x.at) === 19);
     const loads = [
       { icon: "washing-machine", title: "Washing machine", line: bestSpan ? "Best " + bestSpan : "Run when it's green", value: best ? cents(best.price) : "–" },
-      { icon: "fork-knife", title: "Dishwasher", line: cheapest ? "Delay-start to " + hr(cheapest.at) : "Morning or late night", value: cheapest ? priceOf(cheapest) : "–" },
+      { icon: "drop", title: "Dishwasher", line: cheapest ? "Delay-start to " + hr(cheapest.at) : "Morning or late night", value: cheapest ? priceOf(cheapest) : "–" },
       { icon: hot ? "thermometer-hot" : "snowflake", title: "Air con" + (tMax != null ? ", " + deg(tMax) + " today" : ""), line: hot ? (worst ? "Pre-cool before " + hr(worst.at) + ", then coast" : "Pre-cool, then coast") : tMax != null ? "Mild day: little needed" : "On hot days, pre-cool early", value: hot && now ? priceOf(now) : "–" },
       { icon: "cooking-pot", title: "Stove and oven, 7–9pm", line: "Peak hours: induction over oven", value: at8 ? priceOf(at8) : "–" },
     ];
@@ -332,13 +337,11 @@ widget = {
     const layer = (...kids) => VStack({ align: "leading", spacing: 10, padding: { top: bandH + 8, leading: 20, trailing: f === "small" ? 20 : 12, bottom: 16 }, ...FULL }, kids);
     const root = content => ZStack({ align: "topLeading", containerBackground: { linear: [sky, BASE], from: "top", to: "bottom" }, fullBleed: true, padding: 0, tint: SUN, color: INK, lineGap: 3, ...FULL },
       // The landscape fills the widget: the scene band on top, the near hill running on to the bottom edge.
-      // The data sits on a frosted-glass card over it, tinted by the hour's grade (sage to rose), with a light rim.
+      // The data sits on a flat translucent card over it, tinted by the hour's grade (sage to rose): no rim, no shadow.
       scene(W, bandH, mixOf(now), phase),
       box(0, bandH - 1, W, H - bandH + 1, Rectangle({ fill: V(D.nearBot, D.deep), width: W, height: H - bandH + 1 })),
       box(6, bandH - 10, W - 12, H - bandH + 4,
-        RoundedRectangle({ radius: 20, fill: V({ color: sky, opacity: 0.72 }, { color: BASE, opacity: 0.84 }), shadow: { color: P("#1C243026", "#00000059"), radius: 8, y: 2 }, width: W - 12, height: H - bandH + 4 }),
-        RoundedRectangle({ radius: 20, fill: V(P("#FFFFFF4D", "#FFFFFF14"), P("#FFFFFF00", "#FFFFFF00")), width: W - 12, height: Math.min(60, H - bandH + 4) }),
-        RoundedRectangle({ radius: 20, stroke: P("#FFFFFFB3", "#FFFFFF2E"), lineWidth: 1, width: W - 12, height: H - bandH + 4 })),
+        RoundedRectangle({ radius: 20, fill: V({ color: sky, opacity: 0.8 }, { color: BASE, opacity: 0.88 }), width: W - 12, height: H - bandH + 4 })),
       content,
       f === "small" ? null : box(W - 42, 10, 32, 32, again));
 
@@ -378,9 +381,9 @@ widget = {
     const RUN = { run: { style: "fill", color: LIGHT.good, word: "run now" }, ease: { style: "duotone", color: LIGHT.mid, word: "okay, go easy" }, wait: { style: "regular", color: GRAY, word: "wait", opacity: 0.45 } };
     const kit = [
       ["washing-machine", "Washing machine, next 2 hours", washBand === "go" ? "run" : "wait"],
-      ["fork-knife", "Dishwasher, next 2 hours", washBand === "go" ? "run" : "wait"],
+      ["drop", "Dishwasher, next 2 hours", washBand === "go" ? "run" : "wait"],
       ["snowflake", "Air con", !hot ? "wait" : g0 === "avoid" ? "ease" : "run"],
-      ["oven", "Stove or oven, next hour", cookBand === "go" ? "run" : cookBand === "okay" ? "ease" : "wait"]];
+      ["cooking-pot", "Stove or oven, next hour", cookBand === "go" ? "run" : cookBand === "okay" ? "ease" : "wait"]];
     const kitIcon = ([icon, name, st]) => Icon(icon, { font: 22, style: RUN[st].style, color: RUN[st].color, ...(st === "ease" ? { fill: RUN[st].color } : {}),
       opacity: RUN[st].opacity ?? 1, accentable: st !== "wait", width: 28, height: 28, label: name + ": " + RUN[st].word });
     const kitGrid = Grid({ hSpacing: 8, vSpacing: 8 }, GridRow(kitIcon(kit[0]), kitIcon(kit[1])), GridRow(kitIcon(kit[2]), kitIcon(kit[3])));
@@ -395,15 +398,10 @@ widget = {
       VStack({ align: "leading", spacing: 12, ...FULL }, head, now ? rows() : null), VStack({ spacing: 4, ...FULL }, outlook(84, Math.floor((W - 72) / 2)))));
     // Large: one row on top: the price and the renewable share now (by their $ and leaf), then the 4 lit appliance icons.
     const iconMetric = (icon, value, what) => HStack({ align: "center", spacing: 4 }, Icon(icon, { font: 15, weight: "bold", color: GRAY, label: what }),
-      t(value, 20, "light", { monospacedDigit: true, contentTransition: "numericText" }));
-    if (f === "large") return root(layer(
-      now ? HStack({ spacing: 0, height: 32, maxWidth: "infinity" }, iconMetric("currency-dollar", cents(now.price), "Price now"), Spacer({ minLength: 12 }),
-        iconMetric("leaf", (pct ?? "–") + "%", "Renewable now"), Spacer({ minLength: 12 }), HStack({ spacing: 14 }, kit.map(kitIcon)))
-        : t(lead, 15, "medium", { height: 32, ...LEFT }),
-      Spacer({ minLength: 0 }), outlook(130, W - 32)));
+      t(value, 20, "light", { monospacedDigit: true, contentTransition: "numericText", lineLimit: 1, fixedSize: true }));
     // Extra large: the two numbers now, then price and grid mix as 2 bar charts on one 12-hour axis, then a lane per
     // appliance with a capsule over its best run in those 12 hours (washer and dishwasher 2 h, the next meal 1 h, AC pre-cool 2 h).
-    const GUT = 26, cw = W - 40 - GUT, n12 = oh.length;
+    const GUT = 24, cw = W - 40 - GUT, n12 = oh.length;
     const win = (d, ok) => { let b = null;
       for (let i = 0; i + d <= n12; i++) { const seg = oh.slice(i, i + d); if (!seg.every(x => ok(localHour(x.at)))) continue;
         const sc = seg.some(x => x.spike) ? 9 : seg.reduce((a, x) => a + x.score, 0) / d, p = seg.reduce((a, x) => a + x.price, 0) / d;
@@ -414,41 +412,45 @@ widget = {
       .sort((a, b) => oh.findIndex(x => { const k = localHour(x.at); return k >= a.from && k < a.to; }) - oh.findIndex(x => { const k = localHour(x.at); return k >= b.from && k < b.to; }));
     const meal = meals[0];
     const lanes = [
-      { icon: "washing-machine", name: "Washer", w: win(2, any) },
-      { icon: "fork-knife", name: "Dishwasher", w: win(2, k => k < 17 || k >= 21) },
-      { icon: "oven", name: meal ? meal.name : "Cooking", w: meal ? meal.w : null, word: meal ? meal.name + " " : undefined, none: "No meal time ahead" },
+      { icon: "washing-machine", name: "Washer", w: win(2, any), none: "No 2-hour run ahead" },
+      { icon: "drop", name: "Dishwasher", w: win(2, k => k < 17 || k >= 21), none: "No 2-hour run ahead" },
+      { icon: "cooking-pot", name: meal ? meal.name : "Cooking", w: meal ? meal.w : null, word: meal ? meal.name + " " : undefined, none: "No meal time ahead" },
       { icon: "snowflake", name: "Air con", w: hot ? win(2, k => k >= 10 && k < 19) : null, word: hot ? "Pre-cool " : undefined, none: hot ? "No daytime hours ahead" : "Mild day, not needed" }];
     const bandOf = sc => (sc * 4 <= 1 ? "good" : sc * 4 <= 2 ? "mid" : "bad");
     const marks = h0 => Path({ d: [3, 6, 9].filter(k => k < n12).flatMap(k => [["M", k / n12, 0], ["L", k / n12, 1]]), width: cw, height: h0, stroke: MUTED, lineWidth: 1, dash: [2, 3], opacity: 0.6 });
-    const lane = L => { const w = L.w, after = w ? cw * (n12 - w.i - w.d) / n12 - 6 : 0, right = w && after < cw * w.i / n12 - 6;
-      const txt = w ? (L.word ?? "") + (w.i === 0 ? "now" : hr(w.at)) : L.none;
-      const lab = t(w && !L.word && w.i === 0 ? "Now" : txt, 13, "regular", { color: w ? INK : MUTED });
-      const pad = w ? (right ? 0 : cw * (w.i + w.d) / n12 + 6) : 0;
-      return HStack({ spacing: 0, height: 30, label: L.name + ": " + (w ? "best " + txt : L.none) },
+    // Each lane: the capsule sits under its best hours, on the same axis as the charts; the label is pinned to the right
+    // edge (left edge when the capsule itself runs late). A best window that still grades poor says so: "at best".
+    const lane = L => { const w = L.w, poor = w && bandOf(w.s) === "bad";
+      const txt = w ? (L.word ?? "") + (w.i === 0 ? (L.word ? "now" : "Now") : hr(w.at)) + (poor ? " at best" : "") : L.none;
+      const late = w && cw * (w.i + w.d) / n12 > cw - txt.length * 7.2 - 10;
+      return HStack({ spacing: 0, height: 34, label: L.name + ": " + (w ? "best " + txt : L.none) },
         Icon(L.icon, { font: 17, color: GRAY, width: GUT, frameAlign: "leading" }),
-        ZStack({ align: "leading", width: cw, height: 28 },
-          w ? Path({ d: [["M", (w.i + 0.22) / n12, 0.5], ["L", (w.i + w.d - 0.22) / n12, 0.5]], width: cw, height: 28, stroke: LIGHT[bandOf(w.s)], lineWidth: 14, lineCap: "round", accentable: true }) : null,
-          right ? HStack({ spacing: 0, width: cw * w.i / n12 - 6 }, Spacer({ minLength: 0 }), lab)
-            : HStack({ spacing: 0, width: cw }, Spacer({ minLength: pad, maxWidth: pad }), lab, Spacer({ minLength: 0 })))); };
-    const twin = (icon, what, vals, lvl, note) => VStack({ spacing: 2, maxWidth: "infinity" },
-      HStack({ spacing: 0, height: 18 }, t(what, 13, "semibold", { width: 120, frameAlign: "leading" }), Spacer({ minLength: 0 }), t(note, 13, "regular", { color: GRAY })),
-      HStack({ spacing: 0 }, Icon(icon, { font: 15, weight: "bold", color: GRAY, width: GUT, frameAlign: "leading", label: what }),
-        ZStack({ align: "topLeading", width: cw, height: 94 },
-          Chart({ type: "bar", data: oh.map((x, i) => ({ x: String(i), y: vals(x), color: LIGHT[lvl(x)] })), xAxis: false, yAxis: false, barRadius: "capsule", barWidth: 0.55, width: cw, height: 94, label: what + ", next 12 hours" }),
-          marks(94))));
+        ZStack({ align: "leading", width: cw, height: 34 },
+          w ? Path({ d: [["M", (w.i + 0.22) / n12, 0.5], ["L", (w.i + w.d - 0.22) / n12, 0.5]], width: cw, height: 34, stroke: LIGHT[bandOf(w.s)], lineWidth: 14, lineCap: "round", accentable: true }) : null,
+          t(txt, 13, "regular", { color: w ? INK : MUTED, width: cw, lineLimit: 1, frameAlign: !w || late ? "leading" : "trailing" }))); };
     const axis = HStack({ spacing: 0 }, Spacer({ minLength: GUT, maxWidth: GUT }), HStack({ spacing: 0, width: cw }, [0, 3, 6, 9].filter(k => k < n12).map(k =>
       t(k === 0 ? "Now" : hr(oh[k].at), 13, "regular", { color: MUTED, monospacedDigit: true, width: cw * Math.min(3, n12 - k) / n12, frameAlign: "leading", padding: { leading: k ? 3 : 0 } })), Spacer({ minLength: 0 })));
+    // Large and extra large share one forecast: price as bars (their height is the price), the mix as a strip of
+    // hourly blocks under them, both on one 12-hour axis with a dashed marker every 3 hours. No toggle, no headings:
+    // the $ and the leaf in the gutter name the rows, as in medium.
+    const priceBars = h => HStack({ spacing: 0 }, Icon("currency-dollar", { font: 15, weight: "bold", color: GRAY, width: GUT, frameAlign: "leading", label: "Price" }),
+      ZStack({ align: "topLeading", width: cw, height: h },
+        Chart({ type: "bar", data: oh.map((x, i) => ({ x: String(i), y: Math.round(x.price * 10) / 10, color: LIGHT[priceLvl(x)] })), xAxis: false, yAxis: false, barRadius: "capsule", barWidth: 0.55, width: cw, height: h,
+          label: "Price, next 12 hours, peak " + cents(peak.price) + " at " + hr(peak.at) }), marks(h)));
+    const mixStrip = HStack({ spacing: 0, height: 20 }, Icon("leaf", { font: 15, weight: "bold", color: GRAY, width: GUT, frameAlign: "leading", label: "Renewable mix" }),
+      ZStack({ align: "topLeading", width: cw, height: 20 },
+        ZStack({ align: "topLeading", width: cw, height: 20, label: "Mix, next 12 hours: " + oh.map(x => hr(x.at) + " " + (pctOf(x) ?? "–") + "%").join(", ") },
+          oh.map((x, i) => Path({ d: [["M", (i + 0.1) / n12, 0.5], ["L", (i + 0.9) / n12, 0.5]], width: cw, height: 20, stroke: LIGHT[mixLvl(x)], lineWidth: 20, lineCap: "butt", accentable: true, opacity: mixLvl(x) === "mid" ? 0.75 : 1 }))), marks(20)));
+    const topRow = (...rest) => HStack({ spacing: 0, height: 32, maxWidth: "infinity" }, iconMetric("currency-dollar", cents(now.price), "Price now"), Spacer({ minLength: 10, maxWidth: 18 }),
+      iconMetric("leaf", (pct ?? "–") + "%", "Renewable now"), Spacer({ minLength: 12 }), ...rest);
+    const card = (...kids) => root(VStack({ align: "leading", spacing: 0, padding: { top: bandH + 6, leading: 20, trailing: 20, bottom: 14 }, ...FULL }, kids));
     if (!now) return root(layer(t(lead, 15, "medium", LEFT), Spacer({ minLength: 0 })));
-    return root(VStack({ align: "leading", spacing: 0, padding: { top: bandH + 6, leading: 20, trailing: 20, bottom: 14 }, ...FULL },
-      HStack({ spacing: 20, height: 30 }, metric(cents(now.price), "price now"), metric((pct ?? "–") + "%", "renewable")),
-      Spacer({ minLength: 8, maxHeight: 12 }),
-      twin("currency-dollar", "Price", x => Math.round(x.price * 10) / 10, priceLvl, "Peak " + cents(peak.price) + " at " + hr(peak.at)),
-      Spacer({ minLength: 6, maxHeight: 8 }),
-      twin("leaf", "Grid mix", x => pctOf(x) ?? 0, mixLvl, "Greenest " + hr(green.at) + ", " + pctOf(green) + "%"),
-      HStack({ height: 20 }, axis),
-      Spacer({ minLength: 6, maxHeight: 12 }),
-      VStack({ spacing: 0 }, lanes.map(lane)),
-      Spacer({ minLength: 0 })));
+    if (f === "large") return card(topRow(HStack({ spacing: 8 }, kit.map(kitIcon))), Spacer({ minLength: 8, maxHeight: 12 }),
+      priceBars(150), Spacer({ minLength: 6, maxHeight: 6 }), mixStrip, HStack({ height: 22 }, axis), Spacer({ minLength: 0 }));
+    return card(topRow(t("Peak " + cents(peak.price) + " at " + hr(peak.at), 13, "regular", { color: GRAY, lineLimit: 1 })), Spacer({ minLength: 8, maxHeight: 12 }),
+      priceBars(176), Spacer({ minLength: 6, maxHeight: 6 }), mixStrip, HStack({ height: 22 }, axis), Spacer({ minLength: 10, maxHeight: 16 }),
+      VStack({ spacing: 0 }, lanes.map(lane)), Spacer({ minLength: 0 }));
+
   },
   extraWide: ctx => widget.render(ctx),
   lockScreen: {

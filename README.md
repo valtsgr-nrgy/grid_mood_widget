@@ -6,7 +6,7 @@ Built for the Claude app's widget runtime (iOS 26.4+). The data comes from a sep
 
 ![Grid Mood widget in small, medium, large, extra large and dark mode](docs/overview.png)
 
-<sub>Renders from the widget checker using sample forecast data for a summer evening in Melbourne.</sub>
+<sub>Renders from the widget checker using sample forecast data for a summer day in Melbourne.</sub>
 
 ## What each size shows
 
@@ -14,12 +14,12 @@ Built for the Claude app's widget runtime (iOS 26.4+). The data comes from a sep
 |---|---|
 | Small | The next 2 hours in half-hours, each with a coloured $ (price) and leaf (renewable mix) |
 | Medium | Appliance icons lit when it's a good time to run them, plus a 12-hour heat strip of price and mix |
-| Large | Price and renewables now, the appliance icons, then a 12-hour chart that toggles between price and grid mix |
-| Extra large | Price and renewables now, price and grid mix charts on one 12-hour axis, and a lane per appliance marking its best hours |
+| Large | Price and renewables now with the appliance icons, then price bars and a grid-mix strip on one 12-hour axis |
+| Extra large | The same forecast, larger, plus a lane per appliance marking its best hours in the next 12 |
 | Lock Screen | A one-word verdict, price and renewable share |
 
 **Grading (used everywhere):**
-- Price: green below 0c, amber 0–20c, red above 20c per kWh (wholesale).
+- Price is graded against the next 12 hours: the cheapest third of that range is green, the middle amber, the dearest third red. Below 0c is always green and 50c+ is always red. Nothing above 20c is green, nothing at 5c or less is red, and if the 12 hours span less than 4c every hour is amber.
 - Mix: green above 60%, amber 40–60%, red below 40% renewable.
 - An hour's grade adds the two together. Spikes (50c and up) always say hold off; negative prices always say go.
 
