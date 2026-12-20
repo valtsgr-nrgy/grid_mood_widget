@@ -404,9 +404,10 @@ widget = {
       t(verdict, 20, "semibold", { height: 24, lineLimit: 1, contentTransition: "numericText" }),
       flipAt ? HStack({ spacing: 0, height: 20 }, t(nowGood ? "for " : "good in ", 15, "regular", { color: GRAY }), Text({ date: flipAt, style: "relative", font: 15, color: GRAY, lineLimit: 1 }))
         : t(turn12, 15, "regular", { color: GRAY, height: 20, lineLimit: 1 }),
+      now ? HStack({ spacing: 4, height: 18 }, Icon("currency-dollar", { font: 13, weight: "bold", color: MUTED, label: "Price now" }), t(cents(now.price), 13, "regular", { color: GRAY, monospacedDigit: true }),
+        Spacer({ minLength: 8, maxWidth: 10 }), Icon("leaf", { font: 13, weight: "bold", color: MUTED, label: "Renewable now" }), t((pct ?? "–") + "%", 13, "regular", { color: GRAY, monospacedDigit: true })) : null,
       Spacer({ minLength: 6 }),
-      n12 ? goStrip(W - 40, 10) : null,
-      n12 ? HStack({ spacing: 0, height: 16, padding: { top: 3 } }, t("Now", 13, "regular", { color: MUTED }), Spacer({ minLength: 0 }), t("+" + n12 + "h", 13, "regular", { color: MUTED })) : null));
+      n12 ? goStrip(W - 40, 10) : null));
     // Medium: a 12-hour heat strip on the left (a $ row and a leaf row of hourly blocks, same thresholds, clock times every
     // 3 hours), the 2-hour half-hourly timetable on the right. The strip says where green comes later; the table says now.
     const h12 = hs.slice(0, 12), WORDS = { good: "good", mid: "fair", bad: "poor" };
