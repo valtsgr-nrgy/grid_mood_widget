@@ -251,7 +251,7 @@ widget = {
   relevantNow(ctx) { const a = answer(ctx); return !!a.h0 && (a.h0.spike || a.h0.neg || !!a.ahead); },
   render(ctx) {
     const f = ctx.family, W = ctx.width, HT = ctx.height, a = answer(ctx), { h0, oh, hr, jobs } = a, big = ctx.largeText;
-    const H = { small: 64, medium: 62, large: 96, extraLarge: 128, extraWide: 128 }[f] ?? 96;
+    const H = { small: 64, medium: 56, large: 96, extraLarge: 128, extraWide: 128 }[f] ?? 96;
     const t = (s, font, weight, o = {}) => Text(String(s), { font: big && font < 22 ? 22 : font, weight, color: INK, lineLimit: 1, ...(big ? { minScale: 0.55 } : {}), ...o });
     const night = phaseOf(ctx.now).kind === "night", skyInk = night ? "#F2F5FA" : INK;
     const root = content => ZStack({ align: "topLeading", fullBleed: true, containerBackground: P("#4F7C5B", "#1C2E25"), color: INK, tint: P("#2E7D4F", "#6FD49A"), ...FULL }, backdrop(ctx, a, W, HT, H), content,
@@ -275,27 +275,34 @@ widget = {
         : HStack({ spacing: 10, height: 17 }, fact("currency-dollar", cents(h0.price), "Price now", 13), fact("leaf", pct(h0), "Renewable now", 13)),
       Spacer({ minLength: 3 }), strip(W - 40, 10));
 
-    if (f === "medium") { const cell = j => HStack({ spacing: 6, height: 24, maxWidth: "infinity" }, jobIcon(j, 17, 20), t(j.name, 13, "regular", { color: GRAY }), Spacer({ minLength: 4 }),
-        t(j.when, 13, "semibold", { color: j.w && j.w.good ? INK : GRAY, fixedSize: !big }));
-      return !h0 ? wait : card({ }, HStack({ spacing: 10, height: 28 }, t(a.verdict + (a.ahead ? ", " : " ") + a.tail, 15, "semibold", { minScale: 0.85, maxWidth: "infinity", frameAlign: "leading" }), strip(108, 10)),
-        Spacer({ minLength: 2 }), VStack({ spacing: 4 }, HStack({ spacing: 22 }, cell(jobs[0]), cell(jobs[1])), HStack({ spacing: 22 }, cell(jobs[2]), cell(jobs[3])))); }
     if (!h0) return wait;
 
+    // The price bars. A bar stops at 3 times the dearest normal hour, so that a spike does not flatten the rest; its label has the real price.
+    const n = oh.length, axis = w => [0, 3, 6, 9].filter(k => k < n).map(k => t(k ? hr(oh[k].at) : "Now", 13, "regular", { color: GRAY, width: w / 4, frameAlign: "leading" }));
+    const priceBars = (cw, h, pad, groups, fat = 0.56) => { const normal = Math.max(8, ...oh.filter(x => !x.spike).map(x => x.price)), top = Math.min(a.peak.price, Math.max(SPIKE, normal * 3)), hi = Math.max(4, top), lo = Math.min(0, ...oh.map(x => Math.max(x.price, -hi / 2)));
+      const bw = cw / 12 * fat, y = v => (pad + (hi - Math.max(lo, Math.min(hi, v))) / (hi - lo) * (h - pad - 2)) / h, r = bw / 2 / h, z = y(0);
+      const bars = ([pick, color, main]) => { const ds = oh.flatMap((x, i) => { if (!pick(x)) return []; const e = y(x.price), up = x.price >= 0, q = up ? Math.min(z - r, e + r) : Math.max(z + r, e - r); return [["M", (i + 0.5) / 12, up ? z - r : z + r], ["L", (i + 0.5) / 12, q + (up ? -0.0005 : 0.0005)]]; });
+        return ds.length ? Path({ d: ds, width: cw, height: h, stroke: color, lineWidth: bw, lineCap: "round", accentable: main }) : null; };
+      const pi = oh.indexOf(a.peak), lw = 56, lx = Math.max(0, Math.min(cw - lw, (pi + 0.5) * cw / 12 - lw / 2)), rules = Path({ d: [3, 6, 9].filter(k => k < n).flatMap(k => [["M", k / 12, 0], ["L", k / 12, 1]]), width: cw, height: h - pad, stroke: GRAY, lineWidth: 1, dash: [2, 3], opacity: 0.45 });
+      return ZStack({ align: "topLeading", width: cw, height: h, label: "Price in the next 12 hours: " + cents(h0.price) + " now, peak " + cents(a.peak.price) + " at " + hr(a.peak.at) + ". Good hours: " + (oh.filter(x => x.good).map(x => hr(x.at)).join(", ") || "none") },
+        box(0, pad, cw, h - pad, rules), groups.map(bars), fat < 0.5 && !pi ? null : box(lx, y(a.peak.price) * h - 17, lw, 16, t(cents(a.peak.price), 13, "semibold", { width: lw, textAlign: "center" }))); };
+
+    // Medium: the answer and the 2 numbers on top. Under them the jobs as icon and time, and 12 hours of price: good hours solid, the rest pale.
+    if (f === "medium") { const cell = j => HStack({ spacing: 5, height: 26, width: 60 }, jobIcon(j, 20, 22), t(j.w ? j.when : "–", 13, "semibold", { color: j.w && j.w.good ? INK : GRAY, width: 33, frameAlign: "leading", minScale: 0.8 }));
+      const cw = W - 40 - 122 - 14;
+      return card({ bottom: 12 }, HStack({ spacing: 10, height: 24, maxWidth: "infinity" }, t(a.verdict + (a.ahead ? ", " : " ") + a.tail, 15, "semibold", { minScale: 0.8, maxWidth: "infinity", frameAlign: "leading" }), HStack({ spacing: 8 }, fact("currency-dollar", cents(h0.price), "Price now", 13), fact("leaf", pct(h0), "Renewable now", 13))),
+        Spacer({ minLength: 2 }), HStack({ align: "center", spacing: 14 }, VStack({ align: "leading", spacing: 6, width: 122 }, HStack({ spacing: 2 }, cell(jobs[0]), cell(jobs[1])), HStack({ spacing: 2 }, cell(jobs[2]), cell(jobs[3]))),
+          VStack({ align: "leading", spacing: 0 }, priceBars(cw, 46, 15, [[x => !x.good, { light: "#1C243055", dark: "#EEF1F55C" }], [x => x.good, INK, true]], 0.42), HStack({ spacing: 0, height: 18, padding: { top: 2 } }, axis(cw))))); }
+
     // The forecast of the larger sizes: price as bars, the mix as a strip, on 1 axis of 12 hours with a line every 3 hours.
-    // A bar stops at 3 times the dearest normal hour, so that a spike does not flatten the rest; its label has the real price.
-    const GUT = 24, n = oh.length;
-    const forecast = (w, h) => { const cw = w - GUT, normal = Math.max(8, ...oh.filter(x => !x.spike).map(x => x.price)), top = Math.min(a.peak.price, Math.max(SPIKE, normal * 3)), hi = Math.max(4, top), lo = Math.min(0, ...oh.map(x => Math.max(x.price, -hi / 2)));
-      const bw = cw / 12 * 0.56, pad = 20, y = v => (pad + (hi - Math.max(lo, Math.min(hi, v))) / (hi - lo) * (h - pad - 2)) / h, r = bw / 2 / h, z = y(0);
-      const bars = lvl => { const ds = oh.flatMap((x, i) => { if (x.lvl !== lvl) return []; const e = y(x.price), up = x.price >= 0, q = up ? Math.min(z - r, e + r) : Math.max(z + r, e - r); return [["M", (i + 0.5) / 12, up ? z - r : z + r], ["L", (i + 0.5) / 12, q + (up ? -0.0005 : 0.0005)]]; });
-        return ds.length ? Path({ d: ds, width: cw, height: h, stroke: LIGHT[lvl], lineWidth: bw, lineCap: "round", accentable: lvl === "good" }) : null; };
-      const pi = oh.indexOf(a.peak), lw = 56, lx = Math.max(0, Math.min(cw - lw, (pi + 0.5) * cw / 12 - lw / 2)), rules = hh => Path({ d: [3, 6, 9].filter(k => k < n).flatMap(k => [["M", k / 12, 0], ["L", k / 12, 1]]), width: cw, height: hh, stroke: GRAY, lineWidth: 1, dash: [2, 3], opacity: 0.45 });
+    const GUT = 24, byLevel = ["mid", "bad", "good"].map(l => [x => x.lvl === l, LIGHT[l], l === "good"]);
+    const forecast = (w, h) => { const cw = w - GUT;
       return VStack({ align: "leading", spacing: 0 },
         HStack({ spacing: 0 }, Icon("currency-dollar", { font: 15, weight: "bold", color: GRAY, width: GUT, frameAlign: "leading", label: "Price" }),
-          ZStack({ align: "topLeading", width: cw, height: h, label: "Price in the next 12 hours: " + cents(h0.price) + " now, peak " + cents(a.peak.price) + " at " + hr(a.peak.at) }, box(0, pad, cw, h - pad, rules(h - pad)), bars("good"), bars("mid"), bars("bad"),
-            box(lx, y(a.peak.price) * h - 18, lw, 17, t(cents(a.peak.price), 13, "semibold", { width: lw, textAlign: "center" })))),
+          priceBars(cw, h, 20, byLevel)),
         HStack({ spacing: 0, height: 26 }, Icon("leaf", { font: 15, weight: "bold", color: GRAY, width: GUT, frameAlign: "leading", label: "Renewable share" }),
           ZStack({ width: cw, height: 18, label: "Renewable share in the next 12 hours: " + oh.map(x => hr(x.at) + " " + pct(x)).join(", ") }, ["good", "mid", "bad"].map(l => blocks(cw, 18, x => x.mix === l, LIGHT[l], { opacity: l === "mid" ? 0.8 : 1 })))),
-        HStack({ spacing: 0, height: 18 }, Spacer({ minLength: GUT, maxWidth: GUT }), [0, 3, 6, 9].filter(k => k < n).map(k => t(k ? hr(oh[k].at) : "Now", 13, "regular", { color: GRAY, width: cw / 4, frameAlign: "leading" })))); };
+        HStack({ spacing: 0, height: 18 }, Spacer({ minLength: GUT, maxWidth: GUT }), axis(cw))); };
     const facts = HStack({ spacing: 14 }, fact("currency-dollar", cents(h0.price), "Price now", 20), fact("leaf", pct(h0), "Renewable now", 20));
 
     if (f === "large") return card({}, HStack({ spacing: 0, height: 36, maxWidth: "infinity" }, facts, Spacer({ minLength: 8 }), HStack({ spacing: 9 }, jobs.map(j => jobIcon(j, 22, 26)))),

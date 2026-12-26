@@ -17,7 +17,7 @@ Built for the Claude app's widget runtime (iOS 26.4+). The data comes from a sep
 | Size | Shows |
 |---|---|
 | Small | The answer ("Good now", "Hold off", "Paid to use" or "Price spike"), a live countdown to when it changes, price and renewables now (or the coming spike), and a 12-hour strip with the good hours solid |
-| Medium | The same answer with the clock time it changes, the strip, and when to run each job |
+| Medium | The same answer with the clock time it changes, price and renewables now, each job as an icon with its best time, and a 12-hour price chart with the good hours solid |
 | Large | Price, renewables and job icons in one row, then price bars over a strip of the grid mix for the next 12 hours |
 | Extra large | The same forecast, larger, plus a lane for each job under its best hours |
 | iPad extra large | The forecast on the left, the answer and the jobs on the right |
